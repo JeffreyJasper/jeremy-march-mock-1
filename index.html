@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jeremy 數學偵探 V5.1 - 模擬考試</title>
+    <!-- 引入 React, ReactDOM, Babel 與 Tailwind CSS -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        body { 
+            font-family: 'Noto Sans TC', sans-serif; 
+            background-color: #f1f5f9;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        button:active { transform: scale(0.95); }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- 手動定義 SVG 圖標組件 (解決 Lucide React 在 HTML 模式下的穩定性問題) ---
+        const Icon = {
+            Search: () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>,
+            Trophy: ({className}) => <svg className={className} width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>,
+            CheckCircle2: ({size=24}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>,
+            AlertCircle: ({size=24}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>,
+            RefreshCcw: ({size=24}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><polyline points="21 3 21 8 16 8"/></svg>,
+            ChevronRight: ({size=24}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>,
+            Clock: ({size=20}) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>,
+            MoveRight: () => <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8L22 12L18 16"/><path d="M2 12H22"/></svg>
+        };
+
+        // --- 邏輯定義 ---
+        const QUESTION_TYPES = {
+            COMPARISON: '比較邏輯挑戰',
+            FILTERING: '資訊篩選 (干擾項)',
+            VERTICAL_FILL: '直式填格仔 (進退位)',
+            TIME_APP: '時鐘應用題 (時間經過)',
+            TIME_DRAW: '互動撥時鐘 (畫指針)'
+        };
+
+        const CATEGORIES = {
+            CANDY: ['軟糖', '牛奶糖', '拖肥糖', '水果糖', '棒棒糖'],
+            FRUIT: ['蘋果', '橙', '西瓜', '雪梨', '香蕉'],
+            CLOTHING: ['長袖衫', '短袖衫', '長褲', '短褲', '外套']
+        };
+
+        const TOTAL_QUESTIONS = 15;
+
+        // --- 子組件：直式排版 ---
+        const VerticalDisplay = ({ data, subStep, selectedAnswer }) => (
+            <div className="flex justify-center my-8 font-mono scale-110">
+                <div className="grid grid-cols-[3rem_4rem_4rem] items-center text-5xl leading-none text-slate-700">
+                    <div className="col-start-1"></div>
+                    <div className="col-start-2 text-center">{data.t1}</div>
+                    <div className={`col-start-3 text-center border-2 border-dashed rounded-xl h-20 flex items-center justify-center transition-all ${subStep === 'first' && !selectedAnswer ? 'border-amber-400 bg-amber-50 animate-pulse text-amber-600' : 'border-slate-200 bg-white text-slate-700'}`}>
+                        {subStep === 'first' && !selectedAnswer ? 'a' : data.o1}
+                    </div>
+                    <div className="col-start-1 text-center text-slate-400 font-bold">{data.symbol}</div>
+                    <div className={`col-start-2 text-center border-2 border-dashed rounded-xl h-20 flex items-center justify-center transition-all ${subStep === 'second' && !selectedAnswer ? 'border-indigo-400 bg-indigo-50 animate-pulse text-indigo-600' : (subStep === 'first' ? 'border-slate-100 bg-slate-50 text-transparent' : 'border-slate-200 bg-white text-slate-700')}`}>
+                        {subStep === 'second' && !selectedAnswer ? 'b' : (subStep === 'first' ? '?' : data.t2)}
+                    </div>
+                    <div className="col-start-3 text-center">{data.o2}</div>
+                    <div className="col-span-3 border-b-8 border-slate-800 my-6 rounded-full"></div>
+                    <div className="col-start-1"></div>
+                    <div className="col-start-2 text-center font-black text-slate-900">{Math.floor(data.result / 10)}</div>
+                    <div className="col-start-3 text-center font-black text-slate-900">{data.result % 10}</div>
+                </div>
+            </div>
+        );
+
+        // --- 子組件：時鐘 ---
+        const ClockFace = ({ h, m, color = "#1e293b" }) => {
+            const hourAngle = (h * 30) + (m * 0.5);
+            const minuteAngle = m * 6;
+            return (
+                <div className="flex justify-center my-6">
+                    <svg width="180" height="180" viewBox="0 0 200 200" className="drop-shadow-2xl">
+                        <circle cx="100" cy="100" r="95" fill="white" stroke={color} strokeWidth="5" />
+                        {[...Array(12)].map((_, i) => (
+                            <text key={i} x={100 + 72 * Math.sin((i+1)*Math.PI/6)} y={105 - 72 * Math.cos((i+1)*Math.PI/6)} textAnchor="middle" className="font-black text-xl" fill={color}>{i+1}</text>
+                        ))}
+                        <line x1="100" y1="100" x2={100 + 40 * Math.sin(hourAngle * Math.PI / 180)} y2={100 - 40 * Math.cos(hourAngle * Math.PI / 180)} stroke={color} strokeWidth="10" strokeLinecap="round" />
+                        <line x1="100" y1="100" x2={100 + 70 * Math.sin(minuteAngle * Math.PI / 180)} y2={100 - 70 * Math.cos(minuteAngle * Math.PI / 180)} stroke="#ef4444" strokeWidth="6" strokeLinecap="round" />
+                        <circle cx="100" cy="100" r="7" fill={color} />
+                    </svg>
+                </div>
+            );
+        };
+
+        // --- 主應用程式 ---
+        const App = () => {
+            const [currentStep, setCurrentStep] = useState('menu'); 
+            const [score, setScore] = useState(0);
+            const [questionCount, setQuestionCount] = useState(0);
+            const [currentQuestion, setCurrentQuestion] = useState(null);
+            const [subStep, setSubStep] = useState('first'); 
+            const [selectedAnswer, setSelectedAnswer] = useState(null);
+            const [isCorrect, setIsCorrect] = useState(null);
+            const [showRationale, setShowRationale] = useState(false);
+            const [history, setHistory] = useState([]);
+            const [startTime, setStartTime] = useState(null);
+            const [totalTime, setTotalTime] = useState(0);
+            const [tempIsFirstCorrect, setTempIsFirstCorrect] = useState(null);
+            const [questionSequence, setQuestionSequence] = useState([]);
+            const [drawHour, setDrawHour] = useState(12);
+            const [drawMinute, setDrawMinute] = useState(0);
+
+            const shuffle = (array) => [...array].sort(() => Math.random() - 0.5);
+
+            const initSequence = () => {
+                const types = Object.values(QUESTION_TYPES);
+                let seq = [];
+                types.forEach(type => { seq.push(type, type, type); });
+                return shuffle(seq);
+            };
+
+            const generateQuestion = (index, sequence) => {
+                const type = sequence[index];
+                const names = shuffle(['小明', '子言', '小玲', '家嘉', '子賢', '小丁']);
+                let q = { type, id: Date.now() };
+
+                switch (type) {
+                    case QUESTION_TYPES.COMPARISON: {
+                        const cat = Object.values(CATEGORIES)[Math.floor(Math.random() * 2)];
+                        const item = cat[Math.floor(Math.random() * cat.length)];
+                        const val1 = Math.floor(Math.random() * 15) + 10;
+                        const diff = Math.floor(Math.random() * 8) + 2;
+                        const isReverse = Math.random() < 0.8;
+                        const more = Math.random() > 0.5;
+                        let sign = isReverse ? (more ? '-' : '+') : (more ? '+' : '-');
+                        q.correctFirst = `${val1} ${sign} ${diff}`;
+                        q.correctSecond = sign === '+' ? val1 + diff : val1 - diff;
+                        q.text = isReverse 
+                            ? `${names[0]}有${item}${val1}個，${names[0]}的${item}比${names[1]}的${item}${more ? '多' : '少'}${diff}個。請問${names[1]}有多少個${item}？`
+                            : `${names[0]}有${item}${val1}個，${names[1]}的${item}比${names[0]}的${item}${more ? '多' : '少'}${diff}個。請問${names[1]}有多少個${item}？`;
+                        q.firstOptions = shuffle([`${val1} + ${diff}`, `${val1} - ${diff}`]);
+                        const opts = new Set([q.correctSecond.toString()]);
+                        while(opts.size < 4) opts.add((q.correctSecond + Math.floor(Math.random() * 8) - 4).toString());
+                        q.secondOptions = shuffle(Array.from(opts));
+                        q.explanationFirst = sign === '+' ? "找的人是「大哥哥」，要用加法。" : "找的人是「小弟弟」，要用減法。";
+                        q.explanationSecond = `正確算式：${q.correctFirst} = ${q.correctSecond}。`;
+                        setSubStep('first');
+                        break;
+                    }
+                    case QUESTION_TYPES.VERTICAL_FILL: {
+                        const isAddition = Math.random() > 0.5;
+                        let t1, o1, t2, o2, result, symbol, isSpecial;
+                        const forceHard = Math.random() < 0.9;
+                        if (isAddition) {
+                            symbol = '+';
+                            if (forceHard) {
+                                o1 = Math.floor(Math.random() * 7) + 3; o2 = Math.floor(Math.random() * 9) + 1;
+                                while (o1 + o2 < 10) o2++; isSpecial = "進位";
+                            } else {
+                                o1 = Math.floor(Math.random() * 5); o2 = Math.floor(Math.random() * (9 - o1)); isSpecial = "不進位";
+                            }
+                            t1 = Math.floor(Math.random() * 3) + 1; t2 = Math.floor(Math.random() * 3) + 1;
+                            result = (t1 * 10 + o1) + (t2 * 10 + o2);
+                        } else {
+                            symbol = '-';
+                            t1 = Math.floor(Math.random() * 5) + 4; t2 = Math.floor(Math.random() * 3) + 1;
+                            if (forceHard) {
+                                o1 = Math.floor(Math.random() * 5); o2 = Math.floor(Math.random() * 4) + 6; isSpecial = "退位";
+                            } else {
+                                o2 = Math.floor(Math.random() * 5); o1 = Math.floor(Math.random() * 5) + 5; isSpecial = "不退位";
+                            }
+                            result = (t1 * 10 + o1) - (t2 * 10 + o2);
+                        }
+                        q.vertical = { t1, o1, t2, o2, result, symbol };
+                        q.text = `挑戰「${isSpecial}${symbol === '+' ? '加法' : '減法'}」偵探謎題，找出 [a] 和 [b]。`;
+                        q.correctFirst = o1.toString();
+                        q.correctSecond = t2.toString();
+                        const gen = (c) => {
+                            const s = new Set([c]);
+                            while(s.size < 4) s.add(Math.floor(Math.random() * 10).toString());
+                            return shuffle(Array.from(s));
+                        };
+                        q.firstOptions = gen(q.correctFirst);
+                        q.secondOptions = gen(q.correctSecond);
+                        q.explanationFirst = symbol === '+' ? `個位部分：${o1} + ${o2} = ${o1 + o2}。` : `個位部分：${o1} 減 ${o2} 需要借位嗎？`;
+                        q.explanationSecond = `十位部分：要記得處理剛才的${isSpecial === '進位' ? '進位' : isSpecial === '退位' ? '借位' : '位值'}。`;
+                        setSubStep('first');
+                        break;
+                    }
+                    case QUESTION_TYPES.TIME_APP: {
+                        const startH = Math.floor(Math.random() * 4) + 7;
+                        const duration = Math.floor(Math.random() * 3) + 2;
+                        const finishH = startH + duration;
+                        const busH = finishH + (Math.random() > 0.5 ? 1 : -1);
+                        const canCatch = busH >= finishH;
+                        q.startH = startH; q.duration = duration;
+                        q.busH = busH > 12 ? busH - 12 : busH; q.busM = 0;
+                        q.correctSecond = canCatch ? "可以" : "不可以";
+                        q.text = `${names[0]}在上午 ${startH} 時返學，${duration} 小時後放學。請問放學後能否乘搭這班巴士？`;
+                        q.secondOptions = ["可以", "不可以"];
+                        q.explanationSecond = `放學時間是 ${finishH > 12 ? finishH - 12 : finishH} 時，巴士在 ${q.busH} 時開出。`;
+                        setSubStep('second');
+                        break;
+                    }
+                    case QUESTION_TYPES.TIME_DRAW: {
+                        const h = Math.floor(Math.random() * 12) + 1;
+                        const isHalf = Math.random() > 0.5;
+                        q.targetH = h; q.targetM = isHalf ? 30 : 0;
+                        q.text = `偵探任務：請調整下方時鐘，畫出「${h} 時${isHalf ? '半' : '正'}」。`;
+                        q.explanationSecond = `漂亮！長針與短針位置正確。`;
+                        setDrawHour(12); setDrawMinute(0);
+                        setSubStep('second');
+                        break;
+                    }
+                    case QUESTION_TYPES.FILTERING: {
+                        const catKeys = Object.keys(CATEGORIES);
+                        const targetKey = catKeys[Math.floor(Math.random() * catKeys.length)];
+                        const otherKey = catKeys.find(k => k !== targetKey);
+                        const tItems = shuffle(CATEGORIES[targetKey]);
+                        const oItems = shuffle(CATEGORIES[otherKey]);
+                        const v1 = Math.floor(Math.random() * 15) + 15;
+                        const v2 = Math.floor(Math.random() * 15) + 15;
+                        const vD = Math.floor(Math.random() * 30) + 20;
+                        const info = shuffle([{ t: `${tItems[0]}${v1}個`, v: v1 }, { t: `${oItems[0]}${vD}個`, v: vD }, { t: `${tItems[1]}${v2}個`, v: v2 }]);
+                        const catN = targetKey === 'CANDY' ? '糖果' : targetKey === 'FRUIT' ? '水果' : '衣服';
+                        q.text = `桌上有：${info[0].t}、${info[1].t}和${info[2].t}。請問「${catN}」共有多少個？`;
+                        q.correctSecond = v1 + v2;
+                        q.explanationSecond = `偵探提示：過濾掉干擾項。算式：${v1} + ${v2} = ${v1 + v2}。`;
+                        const opts = new Set([q.correctSecond.toString()]);
+                        while(opts.size < 4) opts.add((q.correctSecond + Math.floor(Math.random() * 20) - 10).toString());
+                        q.secondOptions = shuffle(Array.from(opts));
+                        setSubStep('second');
+                        break;
+                    }
+                    default: break;
+                }
+                setCurrentQuestion(q);
+                setSelectedAnswer(null); setIsCorrect(null); setShowRationale(false); setTempIsFirstCorrect(null);
+            };
+
+            const startQuiz = () => {
+                const seq = initSequence();
+                setQuestionSequence(seq);
+                setScore(0); setQuestionCount(0); setHistory([]); setStartTime(Date.now());
+                generateQuestion(0, seq);
+                setCurrentStep('quiz');
+            };
+
+            const handleAnswer = (ans) => {
+                if (selectedAnswer !== null && subStep === 'second') return;
+                if (subStep === 'first') {
+                    const ok = ans === currentQuestion.correctFirst;
+                    setTempIsFirstCorrect(ok); setSelectedAnswer(ans);
+                    if (ok) { setTimeout(() => { setSubStep('second'); setSelectedAnswer(null); }, 600); }
+                    else { finish(ans, false); }
+                } else {
+                    if (currentQuestion.type === QUESTION_TYPES.TIME_DRAW) {
+                        const ok = drawHour === currentQuestion.targetH && drawMinute === currentQuestion.targetM;
+                        finish(`${drawHour}:${drawMinute}`, ok);
+                    } else {
+                        const ok = ans === currentQuestion.correctSecond.toString();
+                        finish(ans, ok && (currentQuestion.correctFirst ? tempIsFirstCorrect : true));
+                    }
+                }
+            };
+
+            const finish = (ans, ok) => {
+                setSelectedAnswer(ans); setIsCorrect(ok);
+                if (ok) setScore(s => s + 1);
+                setHistory(p => [...p, { ...currentQuestion, userAns: ans, isOk: ok, firstOk: tempIsFirstCorrect }]);
+                setShowRationale(true);
+            };
+
+            const nextQuestion = () => {
+                if (questionCount >= TOTAL_QUESTIONS - 1) {
+                    setTotalTime(Math.floor((Date.now() - startTime) / 1000));
+                    setCurrentStep('feedback');
+                } else {
+                    const nextIdx = questionCount + 1;
+                    setQuestionCount(nextIdx);
+                    generateQuestion(nextIdx, questionSequence);
+                }
+            };
+
+            return (
+                <div className="min-h-screen p-4 md:p-8">
+                    <div className="mx-auto max-w-2xl">
+                        <header className="mb-6 flex items-center justify-between rounded-[2rem] bg-white p-6 shadow-sm border border-slate-200">
+                            <div className="flex items-center gap-4">
+                                <div className="bg-indigo-600 p-3 rounded-2xl text-white shadow-lg shadow-indigo-100"><Icon.Search size={24} /></div>
+                                <div>
+                                    <h1 className="text-2xl font-black text-slate-800 leading-none">數學偵探 V5.1</h1>
+                                    <p className="text-xs font-bold text-slate-400 mt-1 uppercase">Jeremy 模擬考試版</p>
+                                </div>
+                            </div>
+                            {currentStep === 'quiz' && (
+                                <span className="bg-indigo-50 text-indigo-600 px-4 py-2 rounded-2xl text-lg font-black border border-indigo-100">
+                                    {questionCount + 1} / {TOTAL_QUESTIONS}
+                                </span>
+                            )}
+                        </header>
+
+                        {currentStep === 'menu' && (
+                            <div className="rounded-[3rem] bg-white p-12 text-center shadow-xl border border-slate-100">
+                                <Icon.Trophy className="h-24 w-24 text-amber-400 mx-auto mb-8 animate-bounce" />
+                                <h2 className="mb-4 text-3xl font-black text-slate-800">小一第二學期特訓</h2>
+                                <p className="text-slate-500 font-bold mb-10 leading-relaxed text-lg">
+                                    🕵️‍♂️ 15 題精英案件，全面覆蓋考試重點。<br/>
+                                    🚀 Jeremy，準備好大顯身手了嗎？
+                                </p>
+                                <button onClick={startQuiz} className="w-full rounded-[2rem] bg-indigo-600 py-6 text-3xl font-black text-white shadow-2xl hover:bg-indigo-700 transition-all active:scale-95">
+                                    開始搜查
+                                </button>
+                            </div>
+                        )}
+
+                        {currentStep === 'quiz' && currentQuestion && (
+                            <div className="space-y-6">
+                                <div className="rounded-[3rem] bg-white p-10 shadow-sm border border-slate-200 animate-in fade-in duration-500">
+                                    <div className="mb-6 flex justify-between items-center">
+                                        <span className="px-5 py-2 bg-indigo-50 text-indigo-600 rounded-full text-xs font-black uppercase tracking-widest">{currentQuestion.type}</span>
+                                        {currentQuestion.correctFirst && (
+                                            <div className="flex gap-2">
+                                                <div className={`w-4 h-4 rounded-full border-2 ${subStep === 'first' ? 'bg-indigo-600 animate-pulse border-indigo-200' : 'bg-green-500 border-green-200'}`}></div>
+                                                <div className={`w-4 h-4 rounded-full border-2 ${subStep === 'second' ? 'bg-indigo-600 animate-pulse border-indigo-200' : 'bg-slate-100 border-slate-200'}`}></div>
+                                            </div>
+                                        )}
+                                    </div>
+                                    
+                                    <h3 className="mb-8 text-2xl font-black text-slate-900 leading-snug">{currentQuestion.text}</h3>
+
+                                    {currentQuestion.type === QUESTION_TYPES.VERTICAL_FILL && (
+                                        <VerticalDisplay data={currentQuestion.vertical} subStep={subStep} selectedAnswer={selectedAnswer} />
+                                    )}
+                                    
+                                    {currentQuestion.type === QUESTION_TYPES.TIME_APP && (
+                                        <div className="flex flex-col items-center bg-slate-50 p-6 rounded-[2rem] border border-slate-100 mb-8">
+                                            <div className="flex items-center gap-4 text-indigo-600 font-black mb-4 text-lg text-balance text-center">
+                                                <Icon.Clock size={24} /> 上午 {currentQuestion.startH}:00 <Icon.MoveRight /> {currentQuestion.duration} 小時後
+                                            </div>
+                                            <ClockFace h={currentQuestion.busH} m={currentQuestion.busM} color="#dc2626" />
+                                            <span className="text-xs font-black text-red-500 mt-2 tracking-widest uppercase">↑ 巴士班次時間 ↑</span>
+                                        </div>
+                                    )}
+
+                                    {currentQuestion.type === QUESTION_TYPES.TIME_DRAW && (
+                                        <div className="flex flex-col items-center">
+                                            <ClockFace h={drawHour} m={drawMinute} color="#6366f1" />
+                                            <div className="flex gap-4 mb-8">
+                                                <button onClick={() => setDrawHour(h => h === 12 ? 1 : h + 1)} className="bg-slate-800 text-white px-6 py-3 rounded-2xl font-black shadow-lg hover:bg-slate-700 transition-all">+1 小時</button>
+                                                <button onClick={() => setDrawMinute(m => (m === 0 ? 30 : 0))} className="bg-slate-800 text-white px-6 py-3 rounded-2xl font-black shadow-lg hover:bg-slate-700 transition-all">+30 分鐘</button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="mt-8 space-y-8">
+                                        {subStep === 'first' && currentQuestion.firstOptions ? (
+                                            <div className="animate-in slide-in-from-left-6 duration-500">
+                                                <p className="text-[10px] font-black text-slate-400 mb-5 uppercase tracking-[0.3em] text-center">第一步：分析線索</p>
+                                                <div className="grid grid-cols-2 gap-6">
+                                                    {currentQuestion.firstOptions.map((opt, i) => (
+                                                        <button key={`f-opt-${i}`} onClick={() => handleAnswer(opt)} className={`p-8 text-3xl font-black rounded-[2rem] border-4 transition-all shadow-sm ${selectedAnswer === opt ? (opt === currentQuestion.correctFirst ? 'border-green-500 bg-green-50 text-green-600' : 'border-red-500 bg-red-50 text-red-600') : 'border-slate-100 bg-slate-50 hover:border-indigo-300'}`}>{opt}</button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="animate-in slide-in-from-right-6 duration-500">
+                                                <p className="text-[10px] font-black text-slate-400 mb-5 uppercase tracking-[0.3em] text-center">最後判斷</p>
+                                                {currentQuestion.type === QUESTION_TYPES.TIME_DRAW ? (
+                                                    <button onClick={() => handleAnswer('')} className="w-full bg-indigo-600 text-white py-6 rounded-[2rem] text-3xl font-black shadow-2xl hover:bg-indigo-700 active:scale-95 transition-all">確認撥正指針</button>
+                                                ) : (
+                                                    <div className="grid grid-cols-2 gap-6">
+                                                        {currentQuestion.secondOptions.map((opt, i) => (
+                                                            <button key={`s-opt-${i}`} onClick={() => handleAnswer(opt)} disabled={selectedAnswer !== null} className={`p-8 text-xl font-black rounded-[2rem] border-4 transition-all shadow-sm ${selectedAnswer === opt ? (isCorrect ? 'border-green-500 bg-green-50 text-green-600' : 'border-red-500 bg-red-50 text-red-600') : (selectedAnswer !== null && opt === (currentQuestion.correctSecond || '').toString() ? 'border-green-300 bg-green-50' : 'border-slate-100 bg-slate-50 hover:border-indigo-300 active:scale-95')}`}>{opt}</button>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {showRationale && (
+                                    <div className={`rounded-[2.5rem] p-8 shadow-2xl border-l-[12px] animate-in slide-in-from-bottom-8 duration-500 ${isCorrect ? 'bg-green-50 border-green-500' : 'bg-rose-50 border-rose-500'}`}>
+                                        <div className="flex gap-6">
+                                            <div className={`p-5 rounded-3xl shrink-0 h-fit ${isCorrect ? 'bg-green-100 text-green-600' : 'bg-rose-100 text-rose-600'}`}>
+                                                {isCorrect ? <Icon.CheckCircle2 size={48} /> : <Icon.AlertCircle size={48} />}
+                                            </div>
+                                            <div className="flex-1">
+                                                <h4 className="font-black text-2xl mb-3 text-slate-800">{isCorrect ? '破解成功！' : '偵探筆記：'}</h4>
+                                                <div className="text-slate-700 font-bold space-y-2 text-xl leading-relaxed">
+                                                    {currentQuestion.type === QUESTION_TYPES.COMPARISON && !tempIsFirstCorrect && <p className="text-rose-600 underline decoration-2">❌ 邏輯選錯了：{currentQuestion.explanationFirst}</p>}
+                                                    <p>{currentQuestion.explanationSecond}</p>
+                                                </div>
+                                                <button onClick={nextQuestion} className="mt-8 w-full flex items-center justify-center gap-3 rounded-2xl bg-slate-900 py-6 text-white font-black text-2xl hover:bg-slate-800 transition-all active:scale-95 shadow-xl">
+                                                    {questionCount >= TOTAL_QUESTIONS - 1 ? '最終報告' : '下一個案件'} <Icon.ChevronRight size={32} />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {currentStep === 'feedback' && (
+                            <div className="rounded-[3.5rem] bg-white p-12 text-center shadow-2xl animate-in zoom-in-95 duration-500 border border-slate-100">
+                                <h2 className="text-5xl font-black mb-10 tracking-tight text-slate-800">最終搜查報告</h2>
+                                <div className="flex justify-center gap-8 mb-12">
+                                    <div className="bg-slate-50 p-8 rounded-[2rem] min-w-[150px] border border-slate-100">
+                                        <div className="text-sm font-black text-slate-400 mb-2 uppercase tracking-widest">總耗時</div>
+                                        <div className="text-5xl font-black text-slate-800">{totalTime}秒</div>
+                                    </div>
+                                    <div className="bg-indigo-600 p-8 rounded-[2rem] min-w-[150px] text-white shadow-xl shadow-indigo-100">
+                                        <div className="text-sm font-black opacity-70 mb-2 uppercase tracking-widest">最終得分</div>
+                                        <div className="text-6xl font-black">{Math.round((score / TOTAL_QUESTIONS) * 100)}</div>
+                                    </div>
+                                </div>
+                                <div className="text-left space-y-6 max-h-[450px] overflow-y-auto pr-4 custom-scrollbar">
+                                    <h3 className="font-black text-3xl text-slate-800 mb-6 underline decoration-indigo-200 underline-offset-8">需補強的技能：</h3>
+                                    {history.filter(h => !h.isOk).length === 0 ? (
+                                        <div className="py-16 px-10 bg-green-50 rounded-[3rem] text-green-700 font-black text-center border-4 border-dashed border-green-200">🏆 完美的福爾摩斯！Jeremy 簡直是數學天才！</div>
+                                    ) : (
+                                        history.filter(h => !h.isOk).map((err, i) => (
+                                            <div key={`err-log-${i}`} className="bg-rose-50/50 p-8 rounded-[2.5rem] border-2 border-rose-100 mb-6">
+                                                <div className="text-xs font-black text-rose-400 uppercase mb-3 bg-rose-100 w-fit px-4 py-1 rounded-full">{err.type}</div>
+                                                <p className="text-xl font-black text-slate-800 mb-4 leading-tight">{err.text}</p>
+                                                <div className="text-lg font-bold text-slate-600 italic bg-white/80 p-5 rounded-3xl border border-rose-50">
+                                                    💡 提示：{err.explanationSecond}
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                                <button onClick={() => { setCurrentStep('menu'); }} className="mt-12 w-full rounded-[2.5rem] bg-indigo-600 py-8 text-3xl font-black text-white shadow-2xl flex items-center justify-center gap-5 hover:bg-indigo-700 transition-all active:scale-95">
+                                    <Icon.RefreshCcw size={40} /> 重新挑戰
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
